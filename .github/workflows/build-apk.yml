@@ -16,6 +16,36 @@ jobs:
       - name: Descargar el codigo del repositorio
         uses: actions/checkout@v4
 
+      - name: Buscar la carpeta del proyecto
+        id: proyecto
+        run: |
+          echo "Archivos en el repositorio:"
+          find . -path ./.git -prune -o -type f -print | sort
+
+          buscar() {
+            find . -path ./.git -prune -o -name 'settings.gradle.kts' -print | head -n 1
+          }
+
+          SETTINGS=$(buscar)
+
+          # Si se subio un .zip, se descomprime aca
+          if [ -z "$SETTINGS" ]; then
+            for z in $(find . -path ./.git -prune -o -name '*.zip' -print); do
+              echo "Descomprimiendo $z"
+              unzip -o -q "$z" -d ./_proyecto
+            done
+            SETTINGS=$(buscar)
+          fi
+
+          if [ -z "$SETTINGS" ]; then
+            echo "::error::No se encontro settings.gradle.kts en el repositorio. Revisa que esten subidos los archivos con sus carpetas."
+            exit 1
+          fi
+
+          DIR=$(dirname "$SETTINGS")
+          echo "Proyecto encontrado en: $DIR"
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
       - name: Instalar Java 17
         uses: actions/setup-java@v4
         with:
@@ -28,9 +58,11 @@ jobs:
           gradle-version: '8.11.1'
 
       - name: Generar el Gradle Wrapper en la nube
+        working-directory: ${{ steps.proyecto.outputs.dir }}
         run: gradle wrapper --gradle-version 8.11.1
 
       - name: Compilar APK de depuracion
+        working-directory: ${{ steps.proyecto.outputs.dir }}
         run: |
           chmod +x ./gradlew
           ./gradlew assembleDebug --stacktrace
@@ -39,5 +71,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Vertice3D-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.proyecto.outputs.dir }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
